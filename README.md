@@ -36,27 +36,17 @@ git clone https://github.com/your-username/your-repo-name.git
 cd your-repo-name
 
 2. Install dependencies
-bash
-Copy
-Edit
+
 npm install
 3. Run the app
-bash
-Copy
-Edit
+
 npx expo start
 If you see warnings about incompatible versions, run npx expo install to fix them.
 
 🔁 Keeping Dependencies Updated
 This app uses Expo-managed versions. To align packages with the current Expo SDK:
 
-bash
-Copy
-Edit
 npx expo install
 To update manually:
 
-bash
-Copy
-Edit
 npx expo install expo@latest expo-router@latest
