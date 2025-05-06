@@ -49,13 +49,24 @@ export default function TabLayout() {
           ),
         }}
       />
-      <Tabs.Screen
+
+      {/* <Tabs.Screen
         name="two"
         options={{
           title: 'Tab Two',
           tabBarIcon: ({ color }) => <TabBarIcon name="code" color={color} />,
         }}
+      /> */}
+
+      <Tabs.Screen
+        name="new-game"
+        options={{
+          title: 'New Game',
+          tabBarIcon: ({ color }) => <TabBarIcon name="plus-circle" color={color} />,
+        }}
       />
+
+
       <Tabs.Screen
         name="account"
         options={{

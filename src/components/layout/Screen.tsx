@@ -1,3 +1,4 @@
+// src\components\layout\Screen.tsx
 import React from 'react';
 import {
   SafeAreaView,
@@ -5,6 +6,8 @@ import {
   ScrollViewProps,
   StyleSheet,
   ViewStyle,
+  Platform,
+  KeyboardAvoidingView,
 } from 'react-native';
 
 type ScreenProps = ScrollViewProps & {
@@ -21,17 +24,27 @@ export default function Screen({
 }: ScreenProps) {
   const content = noScroll ? (
     <SafeAreaView style={[styles.safe, style]}>
-      {children}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={{ flex: 1 }}
+      >
+        {children}
+      </KeyboardAvoidingView>
     </SafeAreaView>
   ) : (
     <SafeAreaView style={styles.safe}>
-      <ScrollView
-        contentContainerStyle={[styles.scrollContent, style]}
-        keyboardShouldPersistTaps="handled"
-        {...scrollProps}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={{ flex: 1 }}
       >
-        {children}
-      </ScrollView>
+        <ScrollView
+          contentContainerStyle={[styles.scrollContent, style]}
+          keyboardShouldPersistTaps="handled"
+          {...scrollProps}
+        >
+          {children}
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 
