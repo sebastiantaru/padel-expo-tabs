@@ -1,8 +1,4 @@
-/**
- * Learn more about Light and Dark modes:
- * https://docs.expo.io/guides/color-schemes/
- */
-
+// src\components\Themed.tsx
 import { 
   Text as DefaultText, 
   View as DefaultView, 
@@ -24,7 +20,8 @@ export type ThemedScrollViewProps = ThemeProps & RNScrollViewProps;
 
 export function useThemeColor(
   props: { light?: string; dark?: string },
-  colorName: keyof typeof Colors.light & keyof typeof Colors.dark
+  // colorName: keyof typeof Colors.light & keyof typeof Colors.dark
+  colorName: keyof (typeof Colors.light & typeof Colors.dark) | 'border' | 'card'
 ) {
   const theme = useColorScheme() ?? 'light';
   const colorFromProps = props[theme];
@@ -32,7 +29,8 @@ export function useThemeColor(
   if (colorFromProps) {
     return colorFromProps;
   } else {
-    return Colors[theme][colorName];
+    // return Colors[theme][colorName];
+    return Colors[theme][colorName as keyof typeof Colors.light];
   }
 }
 

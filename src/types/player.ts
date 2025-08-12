@@ -16,4 +16,6 @@ export type Player = {
   photoURL?: string | null;
   preferredClubs: Record<string, string[]>; // ✅ Important for clubs screen
   role: 'player' | 'admin'; // ✅ NEW FIELD
+  gamesWon?: number;
+  gamesLost?: number;
 };

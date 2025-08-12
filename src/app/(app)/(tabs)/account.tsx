@@ -21,10 +21,15 @@ export default function AccountScreen() {
 
   return (
     <Screen>
-      {/* <Text style={GlobalStyles.title}>Account</Text> */}
-      <Text style={GlobalStyles.title}>{playerProfile?.name || 'Account'}</Text>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+        <Text style={GlobalStyles.title}>{playerProfile?.name || 'Account'}</Text>
+        {playerProfile?.elo !== undefined && (
+          <Text style={{ fontSize: 18 }}>ELO: {playerProfile.elo}</Text>
+        )}
+      </View>
+
       <View style={GlobalStyles.separator} lightColor="#eee" darkColor="rgba(255,255,255,0.1)" />
-      <EditScreenInfo path="app/(tabs)/account.tsx" />
+      {/* <EditScreenInfo path="app/(tabs)/account.tsx" /> */}
 
       <Link href="/edit-profile">
         <Text style={{ color: '#2e78b7', textAlign: 'center', marginTop: 20 }}>
@@ -38,6 +43,11 @@ export default function AccountScreen() {
         </Text>
       </Link>
 
+      <Link href="/games-history">
+        <Text style={{ color: '#2e78b7', textAlign: 'center', marginTop: 15 }}>
+          My Game History
+        </Text>
+      </Link>
 
       <Text
         onPress={handleSignOut}
@@ -47,4 +57,5 @@ export default function AccountScreen() {
       </Text>
     </Screen>
   );
+
 }

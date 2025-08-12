@@ -12,8 +12,6 @@ import { db } from '@/firebaseConfig';
 import { doc, getDoc } from 'firebase/firestore';
 import { Player } from '@/types/player';
 
-
-
 const AuthContext = createContext<{
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string, name: string) => Promise<void>;
@@ -21,12 +19,15 @@ const AuthContext = createContext<{
   session?: string | null;
   isLoading: boolean;
   playerProfile?: Player | null;
+  isAdmin: boolean;
 }>({
   signIn: async () => {},
   signUp: async () => {},
   signOut: async () => {},
   session: null,
   isLoading: false,
+  playerProfile: null,        // ✅ add this
+  isAdmin: false,             // ✅ add this
 });
 
 export function useSession() {
@@ -90,7 +91,8 @@ export function SessionProvider({ children }: PropsWithChildren) {
         },
         session,
         isLoading,
-        playerProfile
+        playerProfile,
+        isAdmin: playerProfile?.role === 'admin',
       }}>
       {children}
     </AuthContext.Provider>

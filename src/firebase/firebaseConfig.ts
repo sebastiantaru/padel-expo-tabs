@@ -1,6 +1,5 @@
+// src\firebase\firebaseConfig.ts
 import { initializeApp } from 'firebase/app';
-// import { initializeAuth, getReactNativePersistence } from 'firebase/auth/react-native';
-// import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getAuth } from 'firebase/auth'; // ✅ Use default auth method
 
 import { getFirestore } from 'firebase/firestore';
@@ -17,10 +16,3 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 
-// export const auth = initializeAuth(app, {
-//   persistence: getReactNativePersistence(AsyncStorage),
-// });
-// export const auth = getAuth(app); // ✅ Works with Expo
-
-
-// export const db = getFirestore(app);

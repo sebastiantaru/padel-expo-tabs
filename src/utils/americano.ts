@@ -1,0 +1,249 @@
+// src/utils/americano.ts
+import { doc, getDoc, updateDoc, writeBatch } from 'firebase/firestore';
+import { db } from '@/firebaseConfig';
+import { AmericanoEvent } from '@/types/americano';
+import { getEloSettings } from '@/utils/eloSettings';
+
+export type Court = AmericanoEvent['courts'][number];
+export type Match = Court['matches'][number];
+
+/** Compute per-player totals (won/lost) from a courts array */
+export function computePerformanceFromCourts(courts: AmericanoEvent['courts']) {
+  const perf: Record<string, { won: number; lost: number }> = {};
+  for (const court of courts) {
+    for (const m of court.matches) {
+      const [a, b, c, d] = m.players;
+      const s1 = m.scoreTeam1 ?? 0;
+      const s2 = m.scoreTeam2 ?? 0;
+
+      // team 1
+      for (const name of [a, b]) {
+        const e = (perf[name] ||= { won: 0, lost: 0 });
+        e.won += s1;
+        e.lost += s2;
+      }
+      // team 2
+      for (const name of [c, d]) {
+        const e = (perf[name] ||= { won: 0, lost: 0 });
+        e.won += s2;
+        e.lost += s1;
+      }
+    }
+  }
+  return perf; // name -> {won, lost}
+}
+
+// Sorting helper for redistribution based on (won-lost), then Elo, then name
+type PlayerPerf = { name: string; elo: number; total: number };
+const cmpPlayer = (x: PlayerPerf, y: PlayerPerf) => {
+  if (x.total !== y.total) return y.total - x.total; // better first
+  if (x.elo !== y.elo) return y.elo - x.elo;
+  return x.name.localeCompare(y.name);
+};
+
+/** Next-phase redistribution:
+ * Court 1: send lowest down
+ * Last court: send highest up
+ * Middle courts: send lowest down AND highest up
+ * Then form Americano matches (3 combos) with top 4 by performance per court
+ */
+export function redistributeCourtsForNextPhase(event: AmericanoEvent): AmericanoEvent['courts'] {
+  const perfMap = computePerformanceFromCourts(event.courts);
+  const playerByName: Record<string, { elo: number }> = {};
+  event.players.forEach(p => (playerByName[p.name] = { elo: p.elo }));
+
+  // players per current court (unique)
+  const groups: PlayerPerf[][] = event.courts.map(c => {
+    const set = new Set<string>();
+    c.matches.forEach(m => m.players.forEach(n => set.add(n)));
+    return Array.from(set).map(name => ({
+      name,
+      elo: playerByName[name]?.elo ?? 0,
+      total: (perfMap[name]?.won ?? 0) - (perfMap[name]?.lost ?? 0),
+    }));
+  });
+
+  const n = groups.length;
+  const next = groups.map(g => [...g]);
+  const sendDown: (PlayerPerf | null)[] = Array(n).fill(null);
+  const sendUp: (PlayerPerf | null)[] = Array(n).fill(null);
+
+  for (let i = 0; i < n; i++) {
+    const sorted = [...next[i]].sort(cmpPlayer); // best→worst
+    if (!sorted.length) continue;
+    const best = sorted[0];
+    const worst = sorted[sorted.length - 1];
+    if (i === 0) {
+      sendDown[i] = worst;
+    } else if (i === n - 1) {
+      sendUp[i] = best;
+    } else {
+      sendDown[i] = worst;
+      sendUp[i] = best;
+    }
+  }
+
+  // remove sent players from their courts
+  for (let i = 0; i < n; i++) {
+    if (sendDown[i]) next[i] = next[i].filter(p => p !== sendDown[i]);
+    if (sendUp[i])   next[i] = next[i].filter(p => p !== sendUp[i]);
+  }
+  // add to neighboring courts
+  for (let i = 0; i < n; i++) {
+    if (sendDown[i] && i + 1 < n) next[i + 1].push(sendDown[i]!);
+    if (sendUp[i]   && i - 1 >= 0) next[i - 1].push(sendUp[i]!);
+  }
+
+  // turn each group into 3 Americano matches (top 4 by perf)
+  return next.map((grp, idx) => {
+    const four = grp.sort(cmpPlayer).slice(0, 4).map(p => p.name);
+    const matches: Match[] = [
+      { players: [four[0], four[1], four[2], four[3]], scoreTeam1: null, scoreTeam2: null },
+      { players: [four[0], four[2], four[1], four[3]], scoreTeam1: null, scoreTeam2: null },
+      { players: [four[0], four[3], four[1], four[2]], scoreTeam1: null, scoreTeam2: null },
+    ];
+    return { courtNumber: idx + 1, matches };
+  });
+}
+
+/** Initial Phase 1 courts by Elo (4 per court) */
+export function generateCourtsByElo(players: AmericanoEvent['players']): AmericanoEvent['courts'] {
+  const sorted = [...players].sort((a, b) => b.elo - a.elo);
+  const courts: AmericanoEvent['courts'] = [];
+  for (let i = 0; i < sorted.length; i += 4) {
+    const g = sorted.slice(i, i + 4);
+    if (g.length < 4) break;
+    const names = g.map(p => p.name);
+    const matches: Match[] = [
+      { players: [names[0], names[1], names[2], names[3]], scoreTeam1: null, scoreTeam2: null },
+      { players: [names[0], names[2], names[1], names[3]], scoreTeam1: null, scoreTeam2: null },
+      { players: [names[0], names[3], names[1], names[2]], scoreTeam1: null, scoreTeam2: null },
+    ];
+    courts.push({ courtNumber: courts.length + 1, matches });
+  }
+  return courts;
+}
+
+/** Sum totals across multiple phases’ courts */
+export function sumAllCourtsTotals(allCourts: AmericanoEvent['courts'][]): Record<string, { won: number; lost: number }> {
+  const agg: Record<string, { won: number; lost: number }> = {};
+  for (const courts of allCourts) {
+    const perf = computePerformanceFromCourts(courts);
+    for (const [name, v] of Object.entries(perf)) {
+      const e = (agg[name] ||= { won: 0, lost: 0 });
+      e.won += v.won;
+      e.lost += v.lost;
+    }
+  }
+  return agg;
+}
+
+/** Final Set builder: 1 fixed match per court (#1+#4 vs #2+#3) */
+export function buildFinalSetCourts(event: AmericanoEvent): AmericanoEvent['courts'] {
+  const perfMap = computePerformanceFromCourts(event.courts);
+  const byName: Record<string, { elo: number }> = {};
+  event.players.forEach(p => (byName[p.name] = { elo: p.elo }));
+
+  const courts: AmericanoEvent['courts'] = event.courts.map((c, idx) => {
+    const set = new Set<string>();
+    c.matches.forEach(m => m.players.forEach(n => set.add(n)));
+    const four = Array.from(set);
+
+    const ranked = four
+      .map(name => ({
+        name,
+        total: (perfMap[name]?.won ?? 0) - (perfMap[name]?.lost ?? 0),
+        elo: byName[name]?.elo ?? 0,
+      }))
+      .sort((a, b) => {
+        if (a.total !== b.total) return b.total - a.total;
+        if (a.elo !== b.elo) return b.elo - a.elo;
+        return a.name.localeCompare(b.name);
+      })
+      .map(x => x.name);
+
+    const match: Match = {
+      players: [ranked[0], ranked[3], ranked[1], ranked[2]],
+      scoreTeam1: null,
+      scoreTeam2: null,
+    };
+
+    return { courtNumber: idx + 1, matches: [match] };
+  });
+
+  return courts;
+}
+
+/** Finalize event: compute totals, batch-update Elo, and mark event finished */
+export async function finalizeAmericanoEvent(eventId: string) {
+  // 1) Load event
+  const ref = doc(db, 'americanoEvents', eventId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) throw new Error('Event not found');
+  const ev = { id: snap.id, ...(snap.data() as Omit<AmericanoEvent, 'id'>) } as AmericanoEvent;
+
+  // 2) Gather all courts from phases + final
+  const phase1 = (ev as any)._phase1Courts ?? ev.courts; // fallback
+  const phase2 = (ev as any)._phase2Courts ?? [];
+  const phase3 = (ev as any)._phase3Courts ?? [];
+  const finalSet = (ev as any)._finalCourts ?? [];
+  const totals = sumAllCourtsTotals([phase1, phase2, phase3, finalSet]); // name -> {won,lost}
+
+  // Normalize to [0..1] by net games
+  const names = Object.keys(totals);
+  const nets = names.map(n => totals[n].won - totals[n].lost);
+  const minNet = Math.min(...nets, 0);
+  const maxNet = Math.max(...nets, 0);
+  const denom = Math.max(1, maxNet - minNet);
+
+  // Avg field Elo
+  const avgElo = ev.players.reduce((s, p) => s + (p.elo || 1000), 0) / Math.max(1, ev.players.length);
+
+  // 3) Elo settings (requires /config read rule)
+  let kFactor = 32, minElo = 400, maxElo = 2400;
+  try {
+    const s = await getEloSettings();
+    kFactor = s.kFactor; minElo = s.minElo; maxElo = s.maxElo;
+  } catch (e) {
+    console.error('READ eloSettings failed', e);
+  }
+
+  // 4) Batch update /players Elo
+  const batch = writeBatch(db);
+  const standings: Array<{ name: string; won: number; lost: number; net: number; oldElo: number; newElo: number; uid: string }> = [];
+
+  for (const p of ev.players) {
+    const name = p.name;
+    const currentElo = p.elo || 1000;
+    const won = totals[name]?.won ?? 0;
+    const lost = totals[name]?.lost ?? 0;
+    const net = won - lost;
+
+    const actual = (net - minNet) / denom; // [0..1]
+    const expected = 1 / (1 + Math.pow(10, (avgElo - currentElo) / 400));
+    const raw = currentElo + kFactor * (actual - expected);
+    const newElo = Math.max(minElo, Math.min(maxElo, Math.round(raw)));
+
+    standings.push({ name, won, lost, net, oldElo: currentElo, newElo, uid: p.uid });
+    batch.update(doc(db, 'players', p.uid), { elo: newElo });
+  }
+
+  try {
+    await batch.commit();
+  } catch (e) {
+    console.error('UPDATE players batch failed', e);
+    throw e;
+  }
+
+  // 5) Mark event finished and store final standings snapshot
+  try {
+    await updateDoc(ref, {
+      finished: true,
+      phaseStatus: 'completed',
+      _finalStandings: standings,
+    });
+  } catch (e) {
+    console.error('UPDATE event failed', e);
+    throw e;
+  }
+}
