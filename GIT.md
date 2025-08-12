@@ -35,6 +35,9 @@ git commit -m "Describe the change"
 git push
 
 # When you move to Desktop:
-
 git pull
+=================
+# Remove and re-add
+git remote remove origin
+git remote add origin https://github.com/sebastiantaru/padel-expo-tabs.git
 
