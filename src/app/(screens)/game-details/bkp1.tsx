@@ -10,7 +10,8 @@ import { useSession } from '@/ctx';
 import Screen from '@/components/layout/Screen';
 import AssignTeamsModal from '@/components/modals/AssignTeamsModal';
 import ScoreUpdateModal from '@/components/modals/ScoreUpdateModal';
-import { updateElo } from '@/utils/updateElo';
+// import { updateElo } from '@/utils/updateElo';
+import { applyEloUpdate } from '@/utils/applyEloUpdate';
 
 export default function GameDetailScreen() {
   const { id } = useLocalSearchParams();
@@ -57,37 +58,42 @@ export default function GameDetailScreen() {
 
     try {
       const docRef = doc(db, 'games', id);
-      const newPlayer: PlayerInfo = { uid: playerProfile.uid, name: playerProfile.name };
+      const isPlayer = game.players.some(p => p.uid === playerProfile.uid);
+      const isReserve = game.reserves.some(p => p.uid === playerProfile.uid);
 
-      const isPlayerAlready = game.players.some(p => p.uid === playerProfile.uid);
-      const isReserveAlready = game.reserves.some(p => p.uid === playerProfile.uid);
+      let updatedPlayers = [...game.players];
+      let updatedReserves = [...game.reserves];
 
-      if (isPlayerAlready || isReserveAlready) {
-        const updatedPlayers = game.players.filter(p => p.uid !== playerProfile.uid);
-        const updatedReserves = game.reserves.filter(p => p.uid !== playerProfile.uid);
-        await updateDoc(docRef, {
-          players: updatedPlayers,
-          reserves: updatedReserves,
-        });
-        setGame({ ...game, players: updatedPlayers, reserves: updatedReserves });
-        console.log(`${playerProfile.name} left the game`);
-      } else {
-        const updatedPlayers = [...game.players];
-        const updatedReserves = [...game.reserves];
+      if (isPlayer || isReserve) {
+        updatedPlayers = updatedPlayers.filter(p => p.uid !== playerProfile.uid);
+        updatedReserves = updatedReserves.filter(p => p.uid !== playerProfile.uid);
 
-        if (updatedPlayers.length < (game.maxPlayers ?? 4)) {
-          updatedPlayers.push(newPlayer);
-        } else {
-          updatedReserves.push(newPlayer);
+        const max = game.maxPlayers ?? 4;
+        if (updatedPlayers.length < max && updatedReserves.length > 0) {
+          const promoted = updatedReserves.shift()!;
+          updatedPlayers.push(promoted);
         }
+      } else {
+        const newEntry: PlayerInfo = {
+          uid: playerProfile.uid,
+          name: playerProfile.name,
+          elo: playerProfile.elo,
+        };
+        const max = game.maxPlayers ?? 4;
 
-        await updateDoc(docRef, {
-          players: updatedPlayers,
-          reserves: updatedReserves,
-        });
-        setGame({ ...game, players: updatedPlayers, reserves: updatedReserves });
-        console.log(`${playerProfile.name} joined the game`);
+        if (updatedPlayers.length < max) {
+          updatedPlayers.push(newEntry);
+        } else {
+          updatedReserves.push(newEntry);
+        }
       }
+
+      await updateDoc(docRef, {
+        players: updatedPlayers,
+        reserves: updatedReserves,
+      });
+
+      setGame({ ...game, players: updatedPlayers, reserves: updatedReserves });
     } catch (error) {
       console.error('Error in handleJoinLeave:', error);
       Alert.alert('Action failed. Please try again.');
@@ -115,7 +121,7 @@ export default function GameDetailScreen() {
   const placeholderSpots = Array.from({ length: spotsLeft }, () => '... free spot');
 
   const canStart = !game.started && game.players.length === 4 && isJoined;
-  const canScore = game.started && game.teams && isJoined;
+  const canScore = game.started && game.teams && isJoined && !game.score;
 
   return (
     <Screen>
@@ -132,7 +138,9 @@ export default function GameDetailScreen() {
         {game.notes ? <Text style={styles.label}>📝 Notes: {game.notes}</Text> : null}
 
         <Text style={[styles.label, { marginTop: 16 }]}>Players:</Text>
-        {game.players.map(p => <Text key={p.uid} style={styles.item}>• {p.name}</Text>)}
+        {game.players.map(p => (
+          <Text key={p.uid} style={styles.item}>• {p.name} (ELO: {p.elo ?? 'n/a'})</Text>
+        ))}
         {placeholderSpots.map((s, i) => (
           <Text key={`spot-${i}`} style={[styles.item, { opacity: 0.5 }]}>• {s}</Text>
         ))}
@@ -140,7 +148,9 @@ export default function GameDetailScreen() {
         {game.reserves.length > 0 && (
           <>
             <Text style={[styles.label, { marginTop: 16 }]}>Reserves:</Text>
-            {game.reserves.map(r => <Text key={r.uid} style={styles.item}>• {r.name}</Text>)}
+            {game.reserves.map(r => (
+              <Text key={r.uid} style={styles.item}>• {r.name} (ELO: {r.elo ?? 'n/a'})</Text>
+            ))}
           </>
         )}
 
@@ -191,7 +201,24 @@ export default function GameDetailScreen() {
           onClose={() => setShowScoreModal(false)}
           team1={game.teams.team1}
           team2={game.teams.team2}
-          onConfirm={() => {}}
+          /* onConfirm={() => { }} */
+          onConfirm={async (score) => {
+            const update: Partial<Game> = {
+              score,
+              status: 'completed',
+            };
+
+            const docRef = doc(db, 'games', game.id);
+            await updateDoc(docRef, update);
+            setGame({ ...game, ...update });
+
+            if (game.teams) {
+              await applyEloUpdate(game.teams.team1, game.teams.team2, score);
+            }
+
+            setShowScoreModal(false);
+          }}
+
         />
       )}
     </Screen>

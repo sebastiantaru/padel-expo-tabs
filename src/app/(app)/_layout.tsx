@@ -1,3 +1,4 @@
+// expo/padel-expo-tabs/src/app/(app)/_layout.tsx
 import { Text } from '@/components/Themed'; // ✅ Use themed component
 import { Redirect, Stack } from 'expo-router';
 import { useSession } from '@/ctx'; // Use path alias if configured

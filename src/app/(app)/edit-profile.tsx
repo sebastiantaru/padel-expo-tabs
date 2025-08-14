@@ -1,147 +1,270 @@
+// src/app/(app)/edit-profile.tsx
+// src/app/(app)/edit-profile.tsx
 import React, { useState, useEffect } from 'react';
-// import { TextInput, Pressable, Alert } from 'react-native';
-// import { TextInput, Pressable, Alert, StyleSheet } from 'react-native';
-import { TextInput, Pressable, Alert, StyleSheet, Platform, ActionSheetIOS, Modal, View as RNView, TouchableOpacity } from 'react-native';
-
-// import RNPickerSelect from 'react-native-picker-select';
-
-import { doc, updateDoc } from 'firebase/firestore';
+import {
+  TextInput,
+  Alert,
+  StyleSheet,
+  Platform,
+  ActionSheetIOS,
+  Modal,
+  TouchableOpacity,
+  ScrollView as RNScrollView,
+} from 'react-native';
 import { useRouter } from 'expo-router';
-import { Text, View } from '@/components/Themed';
+import { doc, updateDoc } from 'firebase/firestore';
+
 import Screen from '@/components/layout/Screen';
+import { Text, View as TView, ScrollView as TScroll } from '@/components/Themed';
 import { GlobalStyles } from '@/constants/GlobalStyles';
 import { db } from '@/firebaseConfig';
 import { useSession } from '@/ctx';
-// import { Ionicons } from '@expo/vector-icons';
+import { useTheme } from '@react-navigation/native';
+import Button from '@/components/ui/Button';
 
+type PickerFieldKey = 'gender' | 'hand' | 'tshirtSize';
+
+const GENDER_OPTS = ['Male', 'Female', 'Prefer not to mention'];
+const HAND_OPTS = ['Left', 'Right'];
+const TSHIRT_OPTS = ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
 
 export default function EditProfileScreen() {
-    const { session, playerProfile } = useSession();
-    const router = useRouter();
-  
-    const [name, setName] = useState('');
-    const [phone, setPhone] = useState('');
-    const [gender, setGender] = useState('');
-    const [hand, setHand] = useState('');
-    const [tshirtSize, setTshirtSize] = useState('');
-  
-    const [modalVisible, setModalVisible] = useState('');
-  
-    useEffect(() => {
-      if (playerProfile) {
-        setName(playerProfile.name || '');
-        setPhone(playerProfile.phone || '');
-        setGender(playerProfile.gender || '');
-        setHand(playerProfile.hand || '');
-        setTshirtSize(playerProfile.tshirtSize || '');
-      }
-    }, [playerProfile]);
-  
-    const handleSave = async () => {
-      if (!session) return;
-  
-      try {
-        await updateDoc(doc(db, 'players', session), {
-          name,
-          phone,
-          gender,
-          hand,
-          tshirtSize,
-          profileCompleted: true,
-        });
-  
-        Alert.alert('Profile updated');
-        router.replace('/');
-      } catch (err) {
-        console.error('Failed to update profile:', err);
-        Alert.alert('Failed to update profile');
-      }
-    };
-  
-    const handleSelect = (field: string, options: string[], setter: (val: string) => void) => {
-      if (Platform.OS === 'ios') {
-        ActionSheetIOS.showActionSheetWithOptions(
-          {
-            options: [...options, 'Cancel'],
-            cancelButtonIndex: options.length,
-          },
-          buttonIndex => {
-            if (buttonIndex !== options.length) {
-              setter(options[buttonIndex]);
-            }
-          }
-        );
-      } else {
-        setModalVisible(field);
-      }
-    };
-  
-    const inputStyle = {
-      backgroundColor: '#fff',
-      color: '#000',
-      borderColor: '#ccc',
-      borderWidth: 1,
-      borderRadius: 6,
-      padding: 10,
-      marginBottom: 15,
-    };
-  
-    const PickerField = ({ label, value, onPress }: { label: string, value: string, onPress: () => void }) => (
-      <TouchableOpacity onPress={onPress} style={inputStyle}>
-        <Text style={{ color: value ? '#000' : '#888' }}>{value || label}</Text>
-      </TouchableOpacity>
-    );
-  
-    return (
-      <Screen>
-        <View style={{ padding: 20 }}>
-          <Text style={GlobalStyles.title}>Edit Profile</Text>
-  
-          <TextInput
-            placeholder="Full Name"
-            value={name}
-            onChangeText={setName}
-            placeholderTextColor="#888"
-            style={inputStyle}
-          />
-  
-          <TextInput
-            placeholder="Phone Number"
-            value={phone}
-            onChangeText={setPhone}
-            keyboardType="phone-pad"
-            placeholderTextColor="#888"
-            style={inputStyle}
-          />
-  
-          <PickerField
-            label="Select Gender"
-            value={gender}
-            onPress={() => handleSelect('gender', ['Male', 'Female', 'Prefer not to mention'], setGender)}
-          />
-  
-          <PickerField
-            label="Select Hand"
-            value={hand}
-            onPress={() => handleSelect('hand', ['Left', 'Right'], setHand)}
-          />
-  
-          <PickerField
-            label="Select T-shirt Size"
-            value={tshirtSize}
-            onPress={() => handleSelect('tshirtSize', ['XS', 'S', 'M', 'L', 'XL', 'XXL'], setTshirtSize)}
-          />
-  
-          <Pressable onPress={handleSave}>
-            <Text style={{ fontSize: 18, color: '#2e78b7', fontWeight: 'bold', textAlign: 'center' }}>
-              Save Profile
+  const { session, playerProfile } = useSession();
+  const router = useRouter();
+  const { colors } = useTheme();
+
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [gender, setGender] = useState('');
+  const [hand, setHand] = useState('');
+  const [tshirtSize, setTshirtSize] = useState('');
+
+  // For Android/Web picker modal
+  const [pickerVisible, setPickerVisible] = useState<false | PickerFieldKey>(false);
+
+  useEffect(() => {
+    if (playerProfile) {
+      setName(playerProfile.name || '');
+      setPhone(playerProfile.phone || '');
+      setGender(playerProfile.gender || '');
+      setHand(playerProfile.hand || '');
+      setTshirtSize(playerProfile.tshirtSize || '');
+    }
+  }, [playerProfile]);
+
+  const handleSave = async () => {
+    if (!session) return;
+    try {
+      await updateDoc(doc(db, 'players', session), {
+        name: name.trim(),
+        phone: phone.trim(),
+        gender,
+        hand,
+        tshirtSize,
+        profileCompleted: true,
+      });
+      Alert.alert('Profile updated');
+      router.replace('/');
+    } catch (err) {
+      console.error('Failed to update profile:', err);
+      Alert.alert('Failed to update profile');
+    }
+  };
+
+  const openPicker = (field: PickerFieldKey) => {
+    const opts =
+      field === 'gender' ? GENDER_OPTS : field === 'hand' ? HAND_OPTS : TSHIRT_OPTS;
+
+    if (Platform.OS === 'ios') {
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          options: [...opts, 'Cancel'],
+          cancelButtonIndex: opts.length,
+          // userInterfaceStyle: 'automatic',
+        },
+        (idx) => {
+          if (idx === opts.length) return;
+          const val = opts[idx];
+          if (field === 'gender') setGender(val);
+          if (field === 'hand') setHand(val);
+          if (field === 'tshirtSize') setTshirtSize(val);
+        }
+      );
+    } else {
+      setPickerVisible(field); // Android + Web => show our modal
+    }
+  };
+
+  const selectFromModal = (val: string) => {
+    if (!pickerVisible) return;
+    if (pickerVisible === 'gender') setGender(val);
+    if (pickerVisible === 'hand') setHand(val);
+    if (pickerVisible === 'tshirtSize') setTshirtSize(val);
+    setPickerVisible(false);
+  };
+
+  // Themed input styles
+  const inputBox = {
+    backgroundColor: colors.card,
+    color: colors.text,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: Platform.OS === 'ios' ? 12 : 10,
+    marginBottom: 14,
+  } as const;
+
+  const label = { color: colors.text, marginBottom: 6, fontWeight: '600' } as const;
+
+  const PickerField = ({
+    labelText,
+    value,
+    onPress,
+  }: {
+    labelText: string;
+    value: string;
+    onPress: () => void;
+  }) => (
+    <TouchableOpacity onPress={onPress} activeOpacity={0.7}>
+      <TView style={inputBox}>
+        <Text style={{ color: value ? colors.text : colors.border }}>
+          {value || labelText}
+        </Text>
+      </TView>
+    </TouchableOpacity>
+  );
+
+  const modalOptions =
+    pickerVisible === 'gender'
+      ? GENDER_OPTS
+      : pickerVisible === 'hand'
+      ? HAND_OPTS
+      : TSHIRT_OPTS;
+
+  return (
+    <Screen>
+      <TScroll contentContainerStyle={{ padding: 16, paddingBottom: 32 }}>
+        <Text style={[GlobalStyles.title, { marginBottom: 12 }]}>Edit Profile</Text>
+
+        <Text style={label}>Full Name</Text>
+        <TextInput
+          placeholder="Full Name"
+          value={name}
+          onChangeText={setName}
+          placeholderTextColor={colors.border}
+          style={inputBox}
+        />
+
+        <Text style={label}>Phone Number</Text>
+        <TextInput
+          placeholder="Phone Number"
+          value={phone}
+          onChangeText={setPhone}
+          keyboardType="phone-pad"
+          placeholderTextColor={colors.border}
+          style={inputBox}
+        />
+
+        <Text style={label}>Gender</Text>
+        <PickerField
+          labelText="Select Gender"
+          value={gender}
+          onPress={() => openPicker('gender')}
+        />
+
+        <Text style={label}>Playing Hand</Text>
+        <PickerField
+          labelText="Select Hand"
+          value={hand}
+          onPress={() => openPicker('hand')}
+        />
+
+        <Text style={label}>T-shirt Size</Text>
+        <PickerField
+          labelText="Select T-shirt Size"
+          value={tshirtSize}
+          onPress={() => openPicker('tshirtSize')}
+        />
+
+        <Button
+          title="Save Profile"
+          onPress={handleSave}
+          fullWidth
+          style={{ marginTop: 8 }}
+          accessibilityLabel="Save profile changes"
+        />
+      </TScroll>
+
+      {/* Android/Web themed picker modal */}
+      <Modal
+        visible={!!pickerVisible && Platform.OS !== 'ios'}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setPickerVisible(false)}
+      >
+        <TView style={styles.backdrop}>
+          <TView
+            style={[
+              styles.sheet,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <Text style={{ fontSize: 18, fontWeight: '700', marginBottom: 10 }}>
+              Select an option
             </Text>
-          </Pressable>
-  
-          {/* Android fallback modal could go here if needed */}
-        </View>
-      </Screen>
-    );
-  }
-  
-  const styles = StyleSheet.create({});
+
+            <RNScrollView
+              style={{ maxHeight: 320, alignSelf: 'stretch' }}
+              contentContainerStyle={{ paddingVertical: 6 }}
+            >
+              {modalOptions.map((opt) => (
+                <TouchableOpacity
+                  key={opt}
+                  onPress={() => selectFromModal(opt)}
+                  activeOpacity={0.7}
+                >
+                  <TView
+                    style={{
+                      paddingVertical: 12,
+                      paddingHorizontal: 12,
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                      marginBottom: 8,
+                      backgroundColor: colors.background,
+                    }}
+                  >
+                    <Text>{opt}</Text>
+                  </TView>
+                </TouchableOpacity>
+              ))}
+            </RNScrollView>
+
+            <Button
+              title="Cancel"
+              variant="ghost"
+              onPress={() => setPickerVisible(false)}
+              fullWidth
+              style={{ marginTop: 4 }}
+            />
+          </TView>
+        </TView>
+      </Modal>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'flex-end',
+  },
+  sheet: {
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    borderWidth: 1,
+    padding: 16,
+  },
+});

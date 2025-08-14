@@ -1,8 +1,8 @@
 // src/app/(screens)/game-details/[id].tsx
 import React, { useEffect, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ActivityIndicator, StyleSheet, Pressable, Alert, ScrollView } from 'react-native';
-import { Text, View, useThemeColor } from '@/components/Themed';
+import { ActivityIndicator, StyleSheet, Alert } from 'react-native';
+import { Text, View as TView, ScrollView as TScrollView } from '@/components/Themed';
 import { doc, getDoc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { db } from '@/firebaseConfig';
 import { Game, PlayerInfo } from '@/types/game';
@@ -10,27 +10,33 @@ import { useSession } from '@/ctx';
 import Screen from '@/components/layout/Screen';
 import AssignTeamsModal from '@/components/modals/AssignTeamsModal';
 import ScoreUpdateModal from '@/components/modals/ScoreUpdateModal';
-// import { updateElo } from '@/utils/updateElo';
 import { applyEloUpdate } from '@/utils/applyEloUpdate';
+import { useTheme } from '@react-navigation/native';
+import Button from '@/components/ui/Button';
 
 export default function GameDetailScreen() {
   const { id } = useLocalSearchParams();
   const router = useRouter();
   const { session, playerProfile } = useSession();
+  const { colors } = useTheme();
+
   const [game, setGame] = useState<Game | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showTeamModal, setShowTeamModal] = useState(false);
   const [showScoreModal, setShowScoreModal] = useState(false);
-  const backgroundColor = useThemeColor({}, 'background');
 
-  const isJoined = game?.players.some(p => p.uid === session);
-  const isReserve = game?.reserves.some(p => p.uid === session);
-  const isCreator = session && game?.createdBy === session;
+  // Safe checks (booleans)
+  const isJoined = !!game?.players?.some((p) => p.uid === session);
+  const isReserve = !!game?.reserves?.some((p) => p.uid === session);
+  const isCreator = !!(session && game?.createdBy === session);
 
   useEffect(() => {
     const fetchGame = async () => {
-      if (typeof id !== 'string') return;
+      if (typeof id !== 'string') {
+        setLoading(false); // prevent stuck loading
+        return;
+      }
 
       try {
         const docRef = doc(db, 'games', id);
@@ -58,15 +64,15 @@ export default function GameDetailScreen() {
 
     try {
       const docRef = doc(db, 'games', id);
-      const isPlayer = game.players.some(p => p.uid === playerProfile.uid);
-      const isReserve = game.reserves.some(p => p.uid === playerProfile.uid);
+      const isPlayer = game.players?.some((p) => p.uid === playerProfile.uid);
+      const isResIn = game.reserves?.some((p) => p.uid === playerProfile.uid);
 
-      let updatedPlayers = [...game.players];
-      let updatedReserves = [...game.reserves];
+      let updatedPlayers = [...(game.players ?? [])];
+      let updatedReserves = [...(game.reserves ?? [])];
 
-      if (isPlayer || isReserve) {
-        updatedPlayers = updatedPlayers.filter(p => p.uid !== playerProfile.uid);
-        updatedReserves = updatedReserves.filter(p => p.uid !== playerProfile.uid);
+      if (isPlayer || isResIn) {
+        updatedPlayers = updatedPlayers.filter((p) => p.uid !== playerProfile.uid);
+        updatedReserves = updatedReserves.filter((p) => p.uid !== playerProfile.uid);
 
         const max = game.maxPlayers ?? 4;
         if (updatedPlayers.length < max && updatedReserves.length > 0) {
@@ -105,84 +111,92 @@ export default function GameDetailScreen() {
     Alert.alert('Delete Game', 'Are you sure you want to delete this game?', [
       { text: 'Cancel', style: 'cancel' },
       {
-        text: 'Delete', style: 'destructive', onPress: async () => {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
           await deleteDoc(doc(db, 'games', id));
           router.replace('/');
-        }
-      }
+        },
+      },
     ]);
   };
 
-  if (loading) return <ActivityIndicator style={{ marginTop: 40 }} />;
+  if (loading)
+    return (
+      <TView style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+        <ActivityIndicator size="small" color={colors.primary} />
+      </TView>
+    );
+
   if (error) return <Text style={{ color: 'red', marginTop: 40 }}>{error}</Text>;
   if (!game) return null;
 
-  const spotsLeft = game.maxPlayers - game.players.length;
-  const placeholderSpots = Array.from({ length: spotsLeft }, () => '... free spot');
+  // Derived values
+  const maxPlayers = game.maxPlayers ?? 4;
+  const startStr = game.startTime ? game.startTime.slice(11, 16) : '--:--';
+  const endStr = game.endTime ? game.endTime.slice(11, 16) : '--:--';
+  const spotsLeft = Math.max(0, maxPlayers - (game.players?.length ?? 0));
+  const placeholderSpots =
+    spotsLeft > 0 ? Array.from({ length: spotsLeft }, () => '... free spot') : [];
 
-  const canStart = !game.started && game.players.length === 4 && isJoined;
-  const canScore = game.started && game.teams && isJoined && !game.score;
+  const canStart = !game.started && (game.players?.length ?? 0) === maxPlayers && isJoined;
+  const canScore = !!(game.started && game.teams && isJoined && !game.score);
 
   return (
     <Screen>
-      <ScrollView contentContainerStyle={[styles.container, { backgroundColor, paddingBottom: 120 }]}>
-        <Pressable onPress={() => router.back()} style={{ marginBottom: 12 }}>
-          <Text style={{ fontSize: 16 }}>← Back</Text>
-        </Pressable>
+      <TScrollView contentContainerStyle={[styles.container, { paddingBottom: 120 }]}>
+        <Button title="← Back" onPress={() => router.back()} variant="ghost" />
 
         <Text style={styles.title}>{game.name ?? 'Padel Game'}</Text>
         <Text style={styles.label}>📍 {game.club} – {game.location}</Text>
         <Text style={styles.label}>🗓️ {game.date}</Text>
-        <Text style={styles.label}>🕒 {game.startTime.slice(11, 16)} - {game.endTime.slice(11, 16)}</Text>
-        <Text style={styles.label}>👥 {game.players.length} / {game.maxPlayers} players</Text>
+        <Text style={styles.label}>🕒 {startStr} - {endStr}</Text>
+        <Text style={styles.label}>👥 {(game.players?.length ?? 0)} / {maxPlayers} players</Text>
         {game.notes ? <Text style={styles.label}>📝 Notes: {game.notes}</Text> : null}
 
         <Text style={[styles.label, { marginTop: 16 }]}>Players:</Text>
-        {game.players.map(p => (
+        {(game.players ?? []).map((p) => (
           <Text key={p.uid} style={styles.item}>• {p.name} (ELO: {p.elo ?? 'n/a'})</Text>
         ))}
         {placeholderSpots.map((s, i) => (
-          <Text key={`spot-${i}`} style={[styles.item, { opacity: 0.5 }]}>• {s}</Text>
+          <Text key={`spot-${i}`} style={[styles.item, { opacity: 0.6 }]}>• {s}</Text>
         ))}
 
-        {game.reserves.length > 0 && (
+        {(game.reserves?.length ?? 0) > 0 && (
           <>
             <Text style={[styles.label, { marginTop: 16 }]}>Reserves:</Text>
-            {game.reserves.map(r => (
+            {(game.reserves ?? []).map((r) => (
               <Text key={r.uid} style={styles.item}>• {r.name} (ELO: {r.elo ?? 'n/a'})</Text>
             ))}
           </>
         )}
 
         {canStart && (
-          <Pressable onPress={() => setShowTeamModal(true)} style={[styles.joinBtn, { backgroundColor: '#222' }]}>
-            <Text style={styles.joinBtnText}>Start Game</Text>
-          </Pressable>
+          <Button title="Start Game" onPress={() => setShowTeamModal(true)} variant="primary" style={{ marginTop: 24 }} />
         )}
 
         {canScore && (
-          <Pressable onPress={() => setShowScoreModal(true)} style={[styles.joinBtn, { backgroundColor: 'green', marginTop: 12 }]}>
-            <Text style={styles.joinBtnText}>Enter Score</Text>
-          </Pressable>
+          <Button title="Enter Score" onPress={() => setShowScoreModal(true)} variant="primary" style={{ marginTop: 12 }} />
         )}
 
         {session && playerProfile && (
-          <Pressable onPress={handleJoinLeave} style={styles.joinBtn}>
-            <Text style={styles.joinBtnText}>{isJoined || isReserve ? 'Leave Game' : 'Join Game'}</Text>
-          </Pressable>
+          <Button
+            title={isJoined || isReserve ? 'Leave Game' : 'Join Game'}
+            onPress={handleJoinLeave}
+            variant="primary"
+            style={{ marginTop: 24 }}
+          />
         )}
 
         {isCreator && (
-          <Pressable onPress={handleDeleteGame} style={[styles.joinBtn, { backgroundColor: 'red', marginTop: 16 }]}>
-            <Text style={styles.joinBtnText}>Delete Game</Text>
-          </Pressable>
+          <Button title="Delete Game" onPress={handleDeleteGame} variant="danger" style={{ marginTop: 16 }} />
         )}
-      </ScrollView>
+      </TScrollView>
 
       <AssignTeamsModal
         visible={showTeamModal}
         onClose={() => setShowTeamModal(false)}
-        players={game.players}
+        players={game.players ?? []}
         onConfirm={(team1, team2) => {
           const docRef = doc(db, 'games', game.id);
           const update: Partial<Game> = {
@@ -201,7 +215,6 @@ export default function GameDetailScreen() {
           onClose={() => setShowScoreModal(false)}
           team1={game.teams.team1}
           team2={game.teams.team2}
-          /* onConfirm={() => { }} */
           onConfirm={async (score) => {
             const update: Partial<Game> = {
               score,
@@ -218,7 +231,6 @@ export default function GameDetailScreen() {
 
             setShowScoreModal(false);
           }}
-
         />
       )}
     </Screen>
@@ -243,17 +255,5 @@ const styles = StyleSheet.create({
     fontSize: 15,
     marginLeft: 8,
     marginBottom: 2,
-  },
-  joinBtn: {
-    marginTop: 24,
-    padding: 12,
-    borderRadius: 8,
-    backgroundColor: '#2e78b7',
-    alignItems: 'center',
-  },
-  joinBtnText: {
-    color: 'white',
-    fontWeight: 'bold',
-    fontSize: 16,
   },
 });
